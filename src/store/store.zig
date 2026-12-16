@@ -373,6 +373,15 @@ pub const Stream = struct {
         return self.map.contains(key);
     }
 
+    /// ID of the last entry at `key`, or 0-0 if the stream is empty or missing.
+    pub fn lastId(self: *Stream, key: []const u8) struct { ms: u64, seq: u64 } {
+        self.mutex.lock();
+        defer self.mutex.unlock();
+        const entries = self.map.get(key) orelse return .{ .ms = 0, .seq = 0 };
+        const last = entries.getLastOrNull() orelse return .{ .ms = 0, .seq = 0 };
+        return .{ .ms = last.ms, .seq = last.seq };
+    }
+
     /// Returns entries with start <= ID <= end, in order. Caller frees the slice with `self.allocator`.
     /// The entries' `id` and `fields` are never freed or moved, so they stay valid after return.
     pub fn xrange(self: *Stream, key: []const u8, start_ms: u64, start_seq: u64, end_ms: u64, end_seq: u64) ![]StreamEntry {

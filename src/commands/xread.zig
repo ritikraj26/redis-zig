@@ -43,8 +43,13 @@ pub fn handle(cmd: Command, out: []u8, stream: *Stream) ?[]const u8 {
     const count = (args.len - 1) / 2;
     const keys = args[1 .. 1 + count];
     var ranges: [max_streams]Range = undefined;
-    for (args[1 + count ..], 0..) |id_str, i| {
-        ranges[i] = rangeAfter(parseBound(id_str) orelse return writer.err_invalid_id);
+    for (keys, args[1 + count ..], 0..) |key, id_str, i| {
+        // `$` means only entries added after this command arrives.
+        const id = if (std.mem.eql(u8, id_str, "$")) blk: {
+            const last = stream.lastId(key);
+            break :blk Bound{ .ms = last.ms, .seq = last.seq };
+        } else parseBound(id_str) orelse return writer.err_invalid_id;
+        ranges[i] = rangeAfter(id);
     }
 
     // BLOCK 0 waits indefinitely.
