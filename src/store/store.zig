@@ -286,23 +286,33 @@ pub const Stream = struct {
     }
 
     /// Appends an entry to the stream at `key`, creating the stream if needed.
-    /// `id` is `<ms>-<seq>` or `<ms>-*`, and must be greater than the stream's last ID.
+    /// `id` is `<ms>-<seq>`, `<ms>-*` or `*`, and must be greater than the stream's last ID.
     /// Returns the stored ID, which stays valid for the lifetime of the stream.
     pub fn xadd(self: *Stream, key: []const u8, id: []const u8, fields: []const []const u8) XaddError![]const u8 {
-        const dash = std.mem.indexOfScalar(u8, id, '-') orelse return error.InvalidId;
-        const ms = std.fmt.parseInt(u64, id[0..dash], 10) catch return error.InvalidId;
-        const seq_str = id[dash + 1 ..];
-        const auto_seq = std.mem.eql(u8, seq_str, "*");
+        const auto_id = std.mem.eql(u8, id, "*");
+        var ms: u64 = 0;
+        var auto_seq = auto_id;
         var seq: u64 = 0;
-        if (!auto_seq) {
-            seq = std.fmt.parseInt(u64, seq_str, 10) catch return error.InvalidId;
-            if (ms == 0 and seq == 0) return error.IdIsZero;
+        if (!auto_id) {
+            const dash = std.mem.indexOfScalar(u8, id, '-') orelse return error.InvalidId;
+            ms = std.fmt.parseInt(u64, id[0..dash], 10) catch return error.InvalidId;
+            const seq_str = id[dash + 1 ..];
+            auto_seq = std.mem.eql(u8, seq_str, "*");
+            if (!auto_seq) {
+                seq = std.fmt.parseInt(u64, seq_str, 10) catch return error.InvalidId;
+                if (ms == 0 and seq == 0) return error.IdIsZero;
+            }
         }
 
         self.mutex.lock();
         defer self.mutex.unlock();
 
         const last: ?StreamEntry = if (self.map.get(key)) |entries| entries.getLastOrNull() else null;
+        if (auto_id) {
+            ms = @intCast(@max(std.time.milliTimestamp(), 0));
+            // If the clock is behind the last entry, keep its time part so IDs stay increasing.
+            if (last) |l| ms = @max(ms, l.ms);
+        }
         if (auto_seq) {
             // 0-0 is invalid, so the sequence under time 0 starts at 1.
             const first_seq: u64 = if (ms == 0) 1 else 0;
