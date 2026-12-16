@@ -268,6 +268,8 @@ pub const Stream = struct {
     map: std.StringHashMap(std.ArrayList(StreamEntry)),
     mutex: std.Thread.Mutex,
     allocator: std.mem.Allocator,
+    added: std.Thread.Condition = .{},
+    add_count: u64 = 0, // bumped on every XADD so waiters can't miss one
 
     pub fn init(allocator: std.mem.Allocator) Stream {
         return .{
@@ -337,7 +339,32 @@ pub const Stream = struct {
             result.value_ptr.* = std.ArrayList(StreamEntry){};
         }
         try result.value_ptr.append(self.allocator, .{ .id = id_copy, .ms = ms, .seq = seq, .fields = fields_copy });
+        self.add_count += 1;
+        self.added.broadcast();
         return id_copy;
+    }
+
+    /// Snapshot to pass to `waitForAdd`; take it before reading so no XADD is missed.
+    pub fn addCount(self: *Stream) u64 {
+        self.mutex.lock();
+        defer self.mutex.unlock();
+        return self.add_count;
+    }
+
+    /// Blocks until an XADD happens after `seen`, or `timeout_ns` elapses (null waits forever).
+    pub fn waitForAdd(self: *Stream, seen: u64, timeout_ns: ?u64) void {
+        self.mutex.lock();
+        defer self.mutex.unlock();
+        const deadline: ?i128 = if (timeout_ns) |t| std.time.nanoTimestamp() + t else null;
+        while (self.add_count == seen) {
+            const d = deadline orelse {
+                self.added.wait(&self.mutex);
+                continue;
+            };
+            const now = std.time.nanoTimestamp();
+            if (now >= d) return;
+            self.added.timedWait(&self.mutex, @intCast(d - now)) catch return;
+        }
     }
 
     pub fn hasKey(self: *Stream, key: []const u8) bool {
