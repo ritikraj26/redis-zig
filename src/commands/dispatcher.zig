@@ -3,6 +3,7 @@ const parser = @import("../resp/parser.zig");
 const writer = @import("../resp/writer.zig");
 const Store = @import("../store/store.zig").Store;
 const List = @import("../store/store.zig").List;
+const Stream = @import("../store/store.zig").Stream;
 const ping = @import("ping.zig");
 const echo = @import("echo.zig");
 const set = @import("set.zig");
@@ -14,8 +15,9 @@ const lrange = @import("lrange.zig");
 const llen = @import("llen.zig");
 const lpop = @import("lpop.zig");
 const blpop = @import("blpop.zig");
+const xadd = @import("xadd.zig");
 
-pub fn dispatch(data: []const u8, out: []u8, store: *Store, list: *List) ?[]const u8 {
+pub fn dispatch(data: []const u8, out: []u8, store: *Store, list: *List, stream: *Stream) ?[]const u8 {
     const cmd = parser.parse(data) orelse return null;
 
     if (std.ascii.eqlIgnoreCase(cmd.name, "ping")) {
@@ -39,7 +41,9 @@ pub fn dispatch(data: []const u8, out: []u8, store: *Store, list: *List) ?[]cons
     } else if (std.ascii.eqlIgnoreCase(cmd.name, "blpop")) {
         return blpop.handle(cmd, out, store, list);
     } else if (std.ascii.eqlIgnoreCase(cmd.name, "type")) {
-        return type_cmd.handle(cmd, out, store, list);
+        return type_cmd.handle(cmd, out, store, list, stream);
+    } else if (std.ascii.eqlIgnoreCase(cmd.name, "xadd")) {
+        return xadd.handle(cmd, out, stream);
     }
 
     return writer.err_unknown;

@@ -254,3 +254,54 @@ pub const List = struct {
         return n;
     }
 };
+
+pub const StreamEntry = struct {
+    id: []const u8,
+    fields: []const []const u8, // flat: k1, v1, k2, v2, ...
+};
+
+pub const Stream = struct {
+    map: std.StringHashMap(std.ArrayList(StreamEntry)),
+    mutex: std.Thread.Mutex,
+    allocator: std.mem.Allocator,
+
+    pub fn init(allocator: std.mem.Allocator) Stream {
+        return .{
+            .map = std.StringHashMap(std.ArrayList(StreamEntry)).init(allocator),
+            .mutex = .{},
+            .allocator = allocator,
+        };
+    }
+
+    pub fn deinit(self: *Stream) void {
+        var it = self.map.iterator();
+        while (it.next()) |entry| {
+            entry.value_ptr.deinit(self.allocator);
+        }
+        self.map.deinit();
+    }
+
+    /// Appends an entry to the stream at `key`, creating the stream if needed.
+    pub fn xadd(self: *Stream, key: []const u8, id: []const u8, fields: []const []const u8) !void {
+        const id_copy = try self.allocator.dupe(u8, id);
+        const fields_copy = try self.allocator.alloc([]const u8, fields.len);
+        for (fields, 0..) |f, i| {
+            fields_copy[i] = try self.allocator.dupe(u8, f);
+        }
+
+        self.mutex.lock();
+        defer self.mutex.unlock();
+        const result = try self.map.getOrPut(key);
+        if (!result.found_existing) {
+            result.key_ptr.* = try self.allocator.dupe(u8, key);
+            result.value_ptr.* = std.ArrayList(StreamEntry){};
+        }
+        try result.value_ptr.append(self.allocator, .{ .id = id_copy, .fields = fields_copy });
+    }
+
+    pub fn hasKey(self: *Stream, key: []const u8) bool {
+        self.mutex.lock();
+        defer self.mutex.unlock();
+        return self.map.contains(key);
+    }
+};
