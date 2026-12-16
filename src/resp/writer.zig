@@ -1,4 +1,5 @@
 const std = @import("std");
+const StreamEntry = @import("../store/store.zig").StreamEntry;
 
 pub const ok = "+OK\r\n";
 pub const pong = "+PONG\r\n";
@@ -28,4 +29,15 @@ pub fn array(out: []u8, items: []const []const u8) ?[]const u8 {
         written += (std.fmt.bufPrint(out[written..], "${d}\r\n{s}\r\n", .{ item.len, item }) catch return null).len;
     }
     return out[0..written];
+}
+
+/// Encodes entries as an array of `[id, [field, value, ...]]`.
+pub fn streamEntries(w: *std.Io.Writer, entries: []const StreamEntry) std.Io.Writer.Error!void {
+    try w.print("*{d}\r\n", .{entries.len});
+    for (entries) |e| {
+        try w.print("*2\r\n${d}\r\n{s}\r\n*{d}\r\n", .{ e.id.len, e.id, e.fields.len });
+        for (e.fields) |f| {
+            try w.print("${d}\r\n{s}\r\n", .{ f.len, f });
+        }
+    }
 }

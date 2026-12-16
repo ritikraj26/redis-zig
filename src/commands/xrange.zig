@@ -3,10 +3,10 @@ const Command = @import("../resp/parser.zig").Command;
 const Stream = @import("../store/store.zig").Stream;
 const writer = @import("../resp/writer.zig");
 
-const Bound = struct { ms: u64, seq: ?u64 };
+pub const Bound = struct { ms: u64, seq: ?u64 };
 
 // `<ms>` or `<ms>-<seq>`; a missing sequence is filled in by the caller.
-fn parseBound(s: []const u8) ?Bound {
+pub fn parseBound(s: []const u8) ?Bound {
     const dash = std.mem.indexOfScalar(u8, s, '-') orelse {
         return .{ .ms = std.fmt.parseInt(u64, s, 10) catch return null, .seq = null };
     };
@@ -39,12 +39,6 @@ pub fn handle(cmd: Command, out: []u8, stream: *Stream) ?[]const u8 {
     defer stream.allocator.free(entries);
 
     var w = std.Io.Writer.fixed(out);
-    w.print("*{d}\r\n", .{entries.len}) catch return null;
-    for (entries) |e| {
-        w.print("*2\r\n${d}\r\n{s}\r\n*{d}\r\n", .{ e.id.len, e.id, e.fields.len }) catch return null;
-        for (e.fields) |f| {
-            w.print("${d}\r\n{s}\r\n", .{ f.len, f }) catch return null;
-        }
-    }
+    writer.streamEntries(&w, entries) catch return null;
     return w.buffered();
 }
