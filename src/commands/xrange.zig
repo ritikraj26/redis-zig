@@ -20,7 +20,10 @@ pub fn handle(cmd: Command, out: []u8, stream: *Stream) ?[]const u8 {
     // XRANGE key start end
     if (cmd.args_len != 3) return writer.err_args;
 
-    const start = parseBound(cmd.args[1]) orelse return writer.err_invalid_id;
+    const start = if (std.mem.eql(u8, cmd.args[1], "-"))
+        Bound{ .ms = 0, .seq = 0 }
+    else
+        parseBound(cmd.args[1]) orelse return writer.err_invalid_id;
     const end = parseBound(cmd.args[2]) orelse return writer.err_invalid_id;
 
     const entries = stream.xrange(
