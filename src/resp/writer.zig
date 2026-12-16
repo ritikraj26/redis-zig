@@ -7,6 +7,9 @@ pub const nil_array = "*-1\r\n";
 pub const err_unknown = "-ERR unknown command\r\n";
 pub const err_args = "-ERR wrong number of arguments\r\n";
 pub const err_parse = "-ERR parse error\r\n";
+pub const err_xadd_not_greater = "-ERR The ID specified in XADD is equal or smaller than the target stream top item\r\n";
+pub const err_xadd_zero = "-ERR The ID specified in XADD must be greater than 0-0\r\n";
+pub const err_invalid_id = "-ERR Invalid stream ID specified as stream command argument\r\n";
 
 pub fn bulkString(out: []u8, s: []const u8) ?[]const u8 {
     return std.fmt.bufPrint(out, "${d}\r\n{s}\r\n", .{ s.len, s }) catch return null;

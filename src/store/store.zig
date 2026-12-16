@@ -257,8 +257,12 @@ pub const List = struct {
 
 pub const StreamEntry = struct {
     id: []const u8,
+    ms: u64,
+    seq: u64,
     fields: []const []const u8, // flat: k1, v1, k2, v2, ...
 };
+
+pub const XaddError = error{ InvalidId, IdIsZero, IdNotGreater, OutOfMemory };
 
 pub const Stream = struct {
     map: std.StringHashMap(std.ArrayList(StreamEntry)),
@@ -282,21 +286,34 @@ pub const Stream = struct {
     }
 
     /// Appends an entry to the stream at `key`, creating the stream if needed.
-    pub fn xadd(self: *Stream, key: []const u8, id: []const u8, fields: []const []const u8) !void {
+    /// `id` must be an explicit `<ms>-<seq>` ID greater than the stream's last ID.
+    pub fn xadd(self: *Stream, key: []const u8, id: []const u8, fields: []const []const u8) XaddError!void {
+        const dash = std.mem.indexOfScalar(u8, id, '-') orelse return error.InvalidId;
+        const ms = std.fmt.parseInt(u64, id[0..dash], 10) catch return error.InvalidId;
+        const seq = std.fmt.parseInt(u64, id[dash + 1 ..], 10) catch return error.InvalidId;
+        if (ms == 0 and seq == 0) return error.IdIsZero;
+
+        self.mutex.lock();
+        defer self.mutex.unlock();
+
+        if (self.map.get(key)) |entries| {
+            if (entries.getLastOrNull()) |last| {
+                if (ms < last.ms or (ms == last.ms and seq <= last.seq)) return error.IdNotGreater;
+            }
+        }
+
         const id_copy = try self.allocator.dupe(u8, id);
         const fields_copy = try self.allocator.alloc([]const u8, fields.len);
         for (fields, 0..) |f, i| {
             fields_copy[i] = try self.allocator.dupe(u8, f);
         }
 
-        self.mutex.lock();
-        defer self.mutex.unlock();
         const result = try self.map.getOrPut(key);
         if (!result.found_existing) {
             result.key_ptr.* = try self.allocator.dupe(u8, key);
             result.value_ptr.* = std.ArrayList(StreamEntry){};
         }
-        try result.value_ptr.append(self.allocator, .{ .id = id_copy, .fields = fields_copy });
+        try result.value_ptr.append(self.allocator, .{ .id = id_copy, .ms = ms, .seq = seq, .fields = fields_copy });
     }
 
     pub fn hasKey(self: *Stream, key: []const u8) bool {
