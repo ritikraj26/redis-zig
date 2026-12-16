@@ -24,7 +24,10 @@ pub fn handle(cmd: Command, out: []u8, stream: *Stream) ?[]const u8 {
         Bound{ .ms = 0, .seq = 0 }
     else
         parseBound(cmd.args[1]) orelse return writer.err_invalid_id;
-    const end = parseBound(cmd.args[2]) orelse return writer.err_invalid_id;
+    const end = if (std.mem.eql(u8, cmd.args[2], "+"))
+        Bound{ .ms = std.math.maxInt(u64), .seq = std.math.maxInt(u64) }
+    else
+        parseBound(cmd.args[2]) orelse return writer.err_invalid_id;
 
     const entries = stream.xrange(
         cmd.args[0],
