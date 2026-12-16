@@ -286,23 +286,36 @@ pub const Stream = struct {
     }
 
     /// Appends an entry to the stream at `key`, creating the stream if needed.
-    /// `id` must be an explicit `<ms>-<seq>` ID greater than the stream's last ID.
-    pub fn xadd(self: *Stream, key: []const u8, id: []const u8, fields: []const []const u8) XaddError!void {
+    /// `id` is `<ms>-<seq>` or `<ms>-*`, and must be greater than the stream's last ID.
+    /// Returns the stored ID, which stays valid for the lifetime of the stream.
+    pub fn xadd(self: *Stream, key: []const u8, id: []const u8, fields: []const []const u8) XaddError![]const u8 {
         const dash = std.mem.indexOfScalar(u8, id, '-') orelse return error.InvalidId;
         const ms = std.fmt.parseInt(u64, id[0..dash], 10) catch return error.InvalidId;
-        const seq = std.fmt.parseInt(u64, id[dash + 1 ..], 10) catch return error.InvalidId;
-        if (ms == 0 and seq == 0) return error.IdIsZero;
+        const seq_str = id[dash + 1 ..];
+        const auto_seq = std.mem.eql(u8, seq_str, "*");
+        var seq: u64 = 0;
+        if (!auto_seq) {
+            seq = std.fmt.parseInt(u64, seq_str, 10) catch return error.InvalidId;
+            if (ms == 0 and seq == 0) return error.IdIsZero;
+        }
 
         self.mutex.lock();
         defer self.mutex.unlock();
 
-        if (self.map.get(key)) |entries| {
-            if (entries.getLastOrNull()) |last| {
-                if (ms < last.ms or (ms == last.ms and seq <= last.seq)) return error.IdNotGreater;
-            }
+        const last: ?StreamEntry = if (self.map.get(key)) |entries| entries.getLastOrNull() else null;
+        if (auto_seq) {
+            // 0-0 is invalid, so the sequence under time 0 starts at 1.
+            const first_seq: u64 = if (ms == 0) 1 else 0;
+            seq = if (last) |l| blk: {
+                if (ms < l.ms) return error.IdNotGreater;
+                if (ms > l.ms) break :blk first_seq;
+                break :blk std.math.add(u64, l.seq, 1) catch return error.IdNotGreater;
+            } else first_seq;
+        } else if (last) |l| {
+            if (ms < l.ms or (ms == l.ms and seq <= l.seq)) return error.IdNotGreater;
         }
 
-        const id_copy = try self.allocator.dupe(u8, id);
+        const id_copy = try std.fmt.allocPrint(self.allocator, "{d}-{d}", .{ ms, seq });
         const fields_copy = try self.allocator.alloc([]const u8, fields.len);
         for (fields, 0..) |f, i| {
             fields_copy[i] = try self.allocator.dupe(u8, f);
@@ -314,6 +327,7 @@ pub const Stream = struct {
             result.value_ptr.* = std.ArrayList(StreamEntry){};
         }
         try result.value_ptr.append(self.allocator, .{ .id = id_copy, .ms = ms, .seq = seq, .fields = fields_copy });
+        return id_copy;
     }
 
     pub fn hasKey(self: *Stream, key: []const u8) bool {
