@@ -345,4 +345,21 @@ pub const Stream = struct {
         defer self.mutex.unlock();
         return self.map.contains(key);
     }
+
+    /// Returns entries with start <= ID <= end, in order. Caller frees the slice with `self.allocator`.
+    /// The entries' `id` and `fields` are never freed or moved, so they stay valid after return.
+    pub fn xrange(self: *Stream, key: []const u8, start_ms: u64, start_seq: u64, end_ms: u64, end_seq: u64) ![]StreamEntry {
+        self.mutex.lock();
+        defer self.mutex.unlock();
+
+        var result = std.ArrayList(StreamEntry){};
+        errdefer result.deinit(self.allocator);
+        const entries = self.map.get(key) orelse return result.toOwnedSlice(self.allocator);
+        for (entries.items) |e| {
+            const after_start = e.ms > start_ms or (e.ms == start_ms and e.seq >= start_seq);
+            const before_end = e.ms < end_ms or (e.ms == end_ms and e.seq <= end_seq);
+            if (after_start and before_end) try result.append(self.allocator, e);
+        }
+        return result.toOwnedSlice(self.allocator);
+    }
 };

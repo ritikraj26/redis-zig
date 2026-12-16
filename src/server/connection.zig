@@ -17,7 +17,7 @@ pub fn handle(args: ConnArgs) void {
     defer args.conn.stream.close();
 
     var buf: [1024]u8 = undefined;
-    var resp_buf: [1024]u8 = undefined;
+    var resp_buf: [16 * 1024]u8 = undefined;
 
     while (true) {
         const n = args.conn.stream.read(&buf) catch break;
